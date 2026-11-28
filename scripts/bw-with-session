@@ -1,0 +1,73 @@
+#!/bin/sh
+# Wrapper around the Bitwarden CLI (`bw`) that loads BW_SESSION from the
+# user's runtime directory when BW_SESSION is not already set in the environment.
+# Designed for @bitwarden/mcp-server via BW_CLI_PATH.
+set -eu
+
+if [ -z "${BW_SESSION:-}" ]; then
+    session_file="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bw-session"
+    if [ -f "$session_file" ] && [ -r "$session_file" ]; then
+        BW_SESSION="$(tr -d '\r\n' < "$session_file")"
+        if [ -n "$BW_SESSION" ]; then
+            export BW_SESSION
+        fi
+    fi
+fi
+
+canonical_path() {
+    target="$1"
+    if command -v readlink >/dev/null 2>&1; then
+        resolved="$(readlink -f "$target" 2>/dev/null || true)"
+        if [ -n "$resolved" ]; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    fi
+    target_dir="$(CDPATH= cd -- "$(dirname -- "$target")" 2>/dev/null && pwd -P || true)"
+    if [ -n "$target_dir" ]; then
+        printf '%s/%s\n' "$target_dir" "$(basename -- "$target")"
+    else
+        printf '%s\n' "$target"
+    fi
+}
+
+resolve_bw() {
+    if [ -n "${BW_BIN:-}" ]; then
+        printf '%s\n' "$BW_BIN"
+        return 0
+    fi
+
+    self_real="$(canonical_path "$0")"
+
+    if [ -n "${HOME:-}" ] && [ -x "$HOME/.local/bin/bw" ] && [ ! -d "$HOME/.local/bin/bw" ]; then
+        cand_real="$(canonical_path "$HOME/.local/bin/bw")"
+        if [ "$cand_real" != "$self_real" ]; then
+            printf '%s\n' "$HOME/.local/bin/bw"
+            return 0
+        fi
+    fi
+
+    old_ifs="$IFS"
+    IFS=:
+    for dir in ${PATH:-}; do
+        [ -z "$dir" ] && dir="."
+        cand="$dir/bw"
+        if [ -x "$cand" ] && [ ! -d "$cand" ]; then
+            cand_real="$(canonical_path "$cand")"
+            if [ "$cand_real" != "$self_real" ]; then
+                IFS="$old_ifs"
+                printf '%s\n' "$cand"
+                return 0
+            fi
+        fi
+    done
+    IFS="$old_ifs"
+    return 1
+}
+
+bw_bin="$(resolve_bw)" || {
+    echo "bw-with-session: could not locate the real 'bw' binary. Set BW_BIN=/path/to/bw." >&2
+    exit 127
+}
+
+exec "$bw_bin" "$@"

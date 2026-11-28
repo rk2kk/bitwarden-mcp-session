@@ -1,0 +1,17 @@
+{
+  "mcp": {
+    "servers": {
+      "bitwarden": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@bitwarden/mcp-server"
+        ],
+        "environment": {
+          "BW_CLI_PATH": "/home/<your-user>/.local/bin/bw-with-session"
+        }
+      }
+    }
+  }
+}

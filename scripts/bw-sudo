@@ -1,0 +1,44 @@
+#!/bin/sh
+# Run a command via sudo, feeding a Bitwarden Vault password on stdin.
+# The password is never written to disk, logs, or this script; it is read from
+# the unlocked Bitwarden Vault and piped straight to `sudo -S`.
+#
+# Required environment variable:
+#   BW_SUDO_ITEM  Vault item ID (UUID) or item name passed to `bw get password`.
+#
+# Usage: BW_SUDO_ITEM="<item-id-or-name>" bw-sudo <command> [args...]
+set -eu
+
+if [ -z "${BW_SESSION:-}" ]; then
+    session_file="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bw-session"
+    if [ -f "$session_file" ] && [ -r "$session_file" ]; then
+        BW_SESSION="$(tr -d '\r\n' < "$session_file")"
+        if [ -n "$BW_SESSION" ]; then
+            export BW_SESSION
+        fi
+    fi
+fi
+
+if [ -z "${BW_SESSION:-}" ]; then
+    echo "BW_SESSION is not set. Unlock the vault first: bw_unlock" >&2
+    exit 1
+fi
+
+if [ -z "${BW_SUDO_ITEM:-}" ]; then
+    echo "BW_SUDO_ITEM is not set. Set BW_SUDO_ITEM to a Bitwarden item ID or name." >&2
+    echo "Example: export BW_SUDO_ITEM=\"<your-sudo-item-id-or-name>\"" >&2
+    exit 1
+fi
+
+if [ "$#" -eq 0 ]; then
+    echo "Usage: bw-sudo <command> [args...]" >&2
+    exit 2
+fi
+
+password="$(bw get password "$BW_SUDO_ITEM")"
+if [ -z "$password" ]; then
+    echo "bw-sudo: retrieved empty password for BW_SUDO_ITEM." >&2
+    exit 1
+fi
+
+printf '%s\n' "$password" | sudo -S -- "$@"
